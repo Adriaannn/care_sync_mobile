@@ -1,5 +1,7 @@
 import 'home_screen.dart';
+
 import 'package:flutter/material.dart';
+
 import 'api_services.dart';
 import 'register_screen.dart';
 
@@ -23,22 +25,27 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     try {
-      await ApiService.login(
+      final loginData = await ApiService.login(
         email: _emailController.text.trim(),
         password: _passwordController.text,
       );
+      if (loginData['user']?['role'] != 'Patient') {
+        await ApiService.clearToken();
+        throw Exception('This app is for patient accounts.');
+      }
 
-            if (!mounted) return;
+      if (!mounted) return;
       Navigator.pushReplacement(
         context,
         MaterialPageRoute(builder: (_) => const HomeScreen()),
       );
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = e.toString().replaceFirst('Exception: ', '');
       });
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 

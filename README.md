@@ -1,8 +1,10 @@
 ﻿# CareSync local development walkthrough
 
-CareSync is a Flutter patient appointment client. It provides registration, login, a doctor list, available time slots, appointment booking, and appointment cancellation.
+CareSync is a Flutter patient appointment client. It provides registration, login, a doctor list, available time slots, appointment booking, and appointment cancellation. Its backend source of truth is [SIA_CareSync](https://github.com/EmlanoCC-Dev/SIA_CareSync), which serves the web app and connects to MongoDB.
 
-This repository contains the Flutter frontend and platform runners. A working backend is required for authentication and appointment data. No backend implementation, database setup, or server dependency manifest was found in the inspected project. Launching the login screen does not establish that the complete system works.
+For the dated record of mobile/web integration changes and the local startup order, see [.docs/260929_mobile_web_backend_alignment.md](.docs/260929_mobile_web_backend_alignment.md).
+
+This repository contains the Flutter frontend and platform runners. Run the separate SIA_CareSync backend and MongoDB for authentication and appointment data. Launching the login screen does not establish that the complete system works.
 
 ## 1. How the code fits together
 
@@ -19,9 +21,9 @@ This repository contains the Flutter frontend and platform runners. A working ba
 | `lib/api_services.dart` | HTTP requests, JSON decoding, bearer headers, and secure token storage. |
 | `pubspec.yaml` / `pubspec.lock` | Allowed dependencies / resolved package versions. |
 | `android/`, `ios/`, `windows/`, `macos/`, `linux/`, `web/` | Platform launchers and build configuration. |
-| `test/widget_test.dart` | Original counter-app test; currently does not match CareSync. |
+| `test/widget_test.dart` | Checks navigation from patient login to registration. |
 
-The normal flow is login -> home -> choose doctor -> choose date and slot -> book -> review appointments. The app starts at login on each launch; storing a token does not itself implement automatic session restoration.
+The normal flow is login or register -> home -> choose doctor -> choose date and slot -> book -> review appointments. Registration signs in the new patient. On later launches, the app validates its stored token with the backend before restoring the patient session.
 
 ## 2. Required SDK and direct packages
 
@@ -116,17 +118,31 @@ flutter run -d DEVICE_ID
 
 Source: [Flutter Android setup](https://docs.flutter.dev/platform-integration/android/setup).
 
-**Networking configuration:** the main Android manifest currently has no INTERNET permission or explicit cleartext opt-in. Ensure builds that need network access include `<uses-permission android:name="android.permission.INTERNET" />` directly under `<manifest>`. The configured API uses plain HTTP; if Android rejects cleartext requests, prefer HTTPS or configure a development-only network policy for your test endpoint. Package installation alone does not resolve this.
+**Networking configuration:** the main Android manifest includes INTERNET permission. Debug builds permit cleartext HTTP for a local backend. Use HTTPS for release builds and real account data.
 
 ## 5. Configure the API
 
-In `lib/api_services.dart`, the current address is:
+The API URL can be supplied at build/run time. If omitted, the app uses the previous remote address in `lib/api_services.dart`:
 
 ```dart
-static const String baseUrl = 'http://158.62.33.112:5000/api';
+static const String baseUrl = String.fromEnvironment(
+  'API_BASE_URL',
+  defaultValue: 'http://158.62.33.112:5000/api',
+);
 ```
 
-This is a remote server, not a server launched by Flutter. Its availability was not tested. There is no implemented `.env` or `--dart-define` override: change this constant when switching servers and restart the app.
+The default is a remote server, not a server launched by Flutter. Its availability was not tested. For local development, start the SIA_CareSync backend and pass `--dart-define=API_BASE_URL=...` to `flutter run`. This is a compile-time setting; restart with the new value when switching servers.
+
+The web repository's root scripts install and run its Express backend and Vite frontend. From that repository, create `backend/.env` from `backend/.env.example`, set `MONGO_URI` to the **same MongoDB database used by the web backend** and set a strong `JWT_SECRET`, then run `npm run install:all` and `npm run dev`. The backend listens on port 5000 by default; Vite serves the web app on port 3000 and proxies `/api` to port 5000. Keep `backend/.env` out of Git. The mobile app connects to the backend HTTP API, never directly to MongoDB.
+
+Examples from this Flutter repository:
+
+```powershell
+flutter run -d windows --dart-define=API_BASE_URL=http://localhost:5000/api
+flutter run -d DEVICE_ID --dart-define=API_BASE_URL=http://10.0.2.2:5000/api
+```
+
+The second command is for the Android Studio emulator. Replace `DEVICE_ID` with the emulator ID from `flutter devices`.
 
 For a backend running on your development computer, use the address appropriate to the client:
 
@@ -137,9 +153,9 @@ For a backend running on your development computer, use the address appropriate 
 | Physical phone | `http://YOUR_COMPUTER_LAN_IP:5000/api` |
 | Browser on the same computer | `http://localhost:5000/api` |
 
-These examples assume your separate backend uses port 5000 and the same routes. For a phone, the server must listen on a reachable interface, both devices must have network connectivity, and the firewall must allow the backend port. Phone/emulator `localhost` refers to that device.
+For a phone, the server must listen on a reachable interface, both devices must have network connectivity, and the firewall must allow the backend port. Phone/emulator `localhost` refers to that device.
 
-Obtain the backend repository and its setup guide from its maintainer. You will need its runtime version, package installation/start commands, database configuration, environment variables, and doctor/slot seed data. The Flutter source does not establish whether the backend uses Node.js, Python, or another stack, so no backend package list can be verified here.
+The SIA_CareSync backend uses Node.js, Express, Mongoose, and MongoDB. It creates doctor slots on demand when they are requested, but doctors must first exist as users with the `Doctor` role.
 
 ### API contract used by the client
 
@@ -178,7 +194,7 @@ flutter analyze
 flutter test
 ```
 
-The existing widget test still expects a counter with a '+' button. CareSync opens a login screen, so that test is expected to fail until rewritten for the current UI. That mismatch is not evidence that dependencies failed to install.
+The widget test checks navigation from patient login to registration.
 
 For a functional check against a development backend:
 
@@ -206,7 +222,7 @@ An empty doctor or slot list may mean the backend has no seed data.
 | Browser request blocked | CORS, mixed content, and browser console errors. |
 | Login response succeeds but token storage fails | Platform secure-storage setup and permissions. |
 | JSON `FormatException` | Backend may have returned HTML, an empty body, or incompatible JSON. |
-| Widget test cannot find '0' or '+' | Replace the stale counter test with login-screen tests. |
+| Login or booking API request fails | Check the selected `API_BASE_URL`, backend process, and device-to-server network access. |
 
 ## 9. Review scope
 

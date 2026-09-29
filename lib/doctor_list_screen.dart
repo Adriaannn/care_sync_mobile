@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+
 import 'api_services.dart';
 import 'app_theme.dart';
 import 'booking_screen.dart';
@@ -56,11 +57,12 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
         itemBuilder: (context, index) {
           final doctor = _doctors[index];
           final name = 'Dr. ${doctor['firstName']} ${doctor['lastName']}';
-          final duration = doctor['consultationDuration'] ?? 15;
 
           return Card(
             margin: const EdgeInsets.only(bottom: 12),
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(12),
+            ),
             child: ListTile(
               contentPadding: const EdgeInsets.all(12),
               leading: CircleAvatar(
@@ -68,13 +70,20 @@ class _DoctorListScreenState extends State<DoctorListScreen> {
                 radius: 26,
                 child: const Icon(Icons.medical_services, color: Colors.white),
               ),
-              title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('$duration min per consultation'),
+              title: Text(
+                name,
+                style: const TextStyle(fontWeight: FontWeight.bold),
+              ),
+              subtitle: Text(
+                doctor['email'] as String? ?? 'Choose a time slot',
+              ),
               trailing: const Icon(Icons.chevron_right),
               onTap: () {
                 Navigator.push(
                   context,
-                  MaterialPageRoute(builder: (_) => BookingScreen(doctor: doctor)),
+                  MaterialPageRoute(
+                    builder: (_) => BookingScreen(doctor: doctor),
+                  ),
                 );
               },
             ),

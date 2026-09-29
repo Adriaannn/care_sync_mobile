@@ -1,9 +1,13 @@
 import 'dart:convert';
+
 import 'package:http/http.dart' as http;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 class ApiService {
-  static const String baseUrl = 'http://158.62.33.112:5000/api';
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://158.62.33.112:5000/api',
+  );
   static const _storage = FlutterSecureStorage();
 
   // ── Token helpers ──────────────────────────────
@@ -23,7 +27,7 @@ class ApiService {
     final token = await getToken();
     return {
       'Content-Type': 'application/json',
-      'Authorization': 'Bearer $token',
+      if (token != null) 'Authorization': 'Bearer $token',
     };
   }
 
@@ -47,7 +51,10 @@ class ApiService {
       }),
     );
     final result = _handleResponse(response);
-    return result['data'];
+    final data = result['data'] as Map<String, dynamic>;
+    final token = data['token'] as String?;
+    if (token != null) await saveToken(token);
+    return data;
   }
 
   // ── Login ──────────────────────────────────────
@@ -87,16 +94,26 @@ class ApiService {
     return result['data'];
   }
 
+  static Future<DateTime> getSystemTime() async {
+    final response = await http
+        .get(Uri.parse('$baseUrl/system/time'))
+        .timeout(const Duration(seconds: 5));
+    final result = _handleResponse(response);
+    return DateTime.parse(result['data']['currentTime'] as String).toLocal();
+  }
+
   // ── Slots ──────────────────────────────────────
   static Future<List<dynamic>> getSlots({
     required String doctorId,
     required String date, // format: yyyy-MM-dd
   }) async {
-    final uri = Uri.parse('$baseUrl/slots').replace(queryParameters: {
-      'doctorId': doctorId,
-      'date': date,
-      'status': 'Available',
-    });
+    final uri = Uri.parse('$baseUrl/slots').replace(
+      queryParameters: {
+        'doctorId': doctorId,
+        'date': date,
+        'status': 'Available',
+      },
+    );
     final response = await http.get(uri, headers: await _authHeaders());
     final result = _handleResponse(response);
     return result['data'];
@@ -151,9 +168,23 @@ class ApiService {
 
   // ── Shared error/response handling ─────────────
   static Map<String, dynamic> _handleResponse(http.Response response) {
-    final data = jsonDecode(response.body);
+    dynamic data;
+    try {
+      data = jsonDecode(response.body);
+    } on FormatException {
+      throw Exception(
+        'The server returned an invalid response (${response.statusCode}).',
+      );
+    }
+    if (data is! Map<String, dynamic>) {
+      throw Exception('The server returned an unexpected response.');
+    }
     if (response.statusCode < 200 || response.statusCode >= 300) {
-      throw Exception(data['message'] ?? 'Something went wrong');
+      throw Exception(
+        data['message'] ??
+            data['error'] ??
+            'Request failed (${response.statusCode})',
+      );
     }
     return data;
   }
